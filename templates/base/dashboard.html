@@ -1,0 +1,202 @@
+{% extends "base/base.html" %}
+
+{% block content %}
+<div class="row mb-4">
+    <div class="col-12">
+        <h2 class="fw-bold">Dashboard</h2>
+        <p class="text-muted">Welcome back! Here's your expense overview.</p>
+    </div>
+</div>
+
+<!-- Key Metrics Row -->
+<div class="row mb-4">
+    <div class="col-md-6 col-lg-3 mb-3">
+        <div class="card bg-primary text-white h-100">
+            <div class="card-body text-center">
+                <h5>Current Month Total</h5>
+                <h3 class="mb-0">${{ current_month_expenses|default_if_none:"0.00"|floatformat:2 }}</h3>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-6 col-lg-3 mb-3">
+        <div class="card bg-info text-white h-100">
+            <div class="card-body text-center">
+                <h5>Monthly Budget</h5>
+                <h3 class="mb-0">
+                    {% if monthly_limit %}
+                    ${{ monthly_limit }}
+                    {% else %}
+                    Not Set
+                    {% endif %}
+                </h3>
+            </div>
+        </div>
+    </div>
+
+    <!-- Budget Progress & Warning -->
+    <div class="col-md-12 col-lg-6 mb-3">
+        <div class="card h-100 {% if budget_exceeded %}border-danger{% endif %}">
+            <div class="card-header bg-transparent {% if budget_exceeded %}text-danger fw-bold{% endif %}">
+                Budget Usage
+                {% if budget_exceeded %}
+                <span class="badge bg-danger float-end">Exceeded!</span>
+                {% endif %}
+            </div>
+            <div class="card-body">
+                <div class="progress mb-2" style="height: 25px;">
+                    <div class="progress-bar {% if budget_exceeded %}bg-danger{% else %}bg-success{% endif %}"
+                        role="progressbar" style="width: {{ budget_percentage }}%;"
+                        aria-valuenow="{{ budget_percentage }}" aria-valuemin="0" aria-valuemax="100">
+                        {{ budget_percentage|floatformat:1 }}%
+                    </div>
+                </div>
+                <small class="text-muted">
+                    {% if monthly_limit > 0 %}
+                    You've spent ${{ current_month_expenses }} of your ${{ monthly_limit }} budget.
+                    <a href="{% url 'set_budget' %}" class="btn btn-sm btn-link p-0 ms-2">Update</a>
+                    {% else %}
+                    Please <a href="{% url 'set_budget' %}">set a budget</a> to track limits.
+                    {% endif %}
+                </small>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Charts Row -->
+<div class="row mb-4">
+    <!-- Category Pie Chart -->
+    <div class="col-md-6 mb-3">
+        <div class="card h-100">
+            <div class="card-header bg-transparent fw-bold">Expense by Category (This Month)</div>
+            <div class="card-body">
+                <canvas id="categoryChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Monthly Trend Bar Chart -->
+    <div class="col-md-6 mb-3">
+        <div class="card h-100">
+            <div class="card-header bg-transparent fw-bold">6-Month Trend Overview</div>
+            <div class="card-body">
+                <canvas id="trendChart"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Recent Expenses Table -->
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header bg-transparent fw-bold d-flex justify-content-between align-items-center">
+                Recent Expenses
+                <a href="{% url 'expense_list' %}" class="btn btn-sm btn-outline-primary">View All</a>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Date</th>
+                            <th>Description</th>
+                            <th>Category</th>
+                            <th>Amount</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for expense in recent_expenses %}
+                        <tr>
+                            <td>{{ expense.date|date:"M d, Y" }}</td>
+                            <td>{{ expense.description }}</td>
+                            <td><span class="badge bg-secondary">{{ expense.category.name }}</span></td>
+                            <td class="fw-bold text-danger">${{ expense.amount }}</td>
+                            <td>
+                                <div class="btn-group btn-group-sm">
+                                    <a href="{% url 'edit_expense' expense.pk %}"
+                                        class="btn btn-outline-secondary">Edit</a>
+                                    <a href="{% url 'delete_expense' expense.pk %}"
+                                        class="btn btn-outline-danger">Del</a>
+                                </div>
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="5" class="text-center py-4">No recent expenses found. Start tracking!</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    document.addEventListener("DOMContentLoaded", function () {
+        // Parse Django contextual variables for JS
+        const categoryLabels = {{ category_names| safe
+    }};
+    const categoryData = {{ category_amounts| safe }};
+    const trendLabels = {{ trend_months| safe }};
+    const trendData = {{ trend_amounts| safe }};
+
+    // Pie Chart Configuration
+    if (categoryLabels.length > 0) {
+        const ctxCategory = document.getElementById('categoryChart').getContext('2d');
+        new Chart(ctxCategory, {
+            type: 'doughnut',
+            data: {
+                labels: categoryLabels,
+                datasets: [{
+                    data: categoryData,
+                    backgroundColor: [
+                        '#4e73df', '#1cc88a', '#36b9cc', '#f6c23e', '#e74a3b', '#858796', '#5a5c69'
+                    ],
+                    hoverOffset: 4
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { position: 'bottom' }
+                }
+            }
+        });
+    }
+
+    // Bar Chart Configuration
+    if (trendLabels.length > 0) {
+        const ctxTrend = document.getElementById('trendChart').getContext('2d');
+        new Chart(ctxTrend, {
+            type: 'bar',
+            data: {
+                labels: trendLabels,
+                datasets: [{
+                    label: 'Total Expenses',
+                    data: trendData,
+                    backgroundColor: '#4e73df',
+                    borderRadius: 4,
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        ticks: { callback: function (value) { return '$' + value; } }
+                    }
+                },
+                plugins: { legend: { display: false } }
+            }
+        });
+    }
+    });
+</script>
+{% endblock %}
